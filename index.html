@@ -80,14 +80,57 @@
   .legend .pill{margin-right:6px}
   @media print{header.app,.tabs,.toolbar,.row-actions,.modal-foot{display:none!important}
        body{background:#fff}.card{box-shadow:none;border:none}}
+  /* ログイン画面 */
+  .login-screen{position:fixed;inset:0;background:linear-gradient(135deg,var(--navy),var(--navy2));
+    display:flex;align-items:center;justify-content:center;z-index:200;padding:20px}
+  .login-card{background:#fff;border-radius:14px;padding:32px 28px;width:100%;max-width:360px;
+    box-shadow:0 18px 50px rgba(0,0,0,.35);text-align:center}
+  .login-logo{width:54px;height:54px;border:2px solid var(--gold);border-radius:50%;
+    display:flex;align-items:center;justify-content:center;font-weight:bold;color:var(--gold);
+    font-size:26px;margin:0 auto 14px}
+  .login-card h2{margin:0 0 2px;color:var(--navy);font-size:18px}
+  .login-sub{margin:0 0 20px;color:var(--muted);font-size:12.5px}
+  .login-card input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:7px;
+    margin-bottom:10px;font-size:15px}
+  .login-error{color:var(--red);font-size:12.5px;margin-top:10px;min-height:16px}
+  .login-note{color:var(--muted);font-size:11px;margin-top:14px;line-height:1.5}
+  /* ヘッダーのログアウト */
+  .header-user{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:12px}
+  .header-user span{opacity:.9}
+  .header-user button{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);
+    padding:5px 12px;border-radius:6px;cursor:pointer;font-size:12px}
+  .header-user button:hover{background:rgba(255,255,255,.25)}
 </style>
 </head>
 <body>
+<!-- Firebase SDK（クラウド保存・ログイン） -->
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+
+<!-- ログイン画面 -->
+<div id="loginScreen" class="login-screen">
+  <div class="login-card">
+    <div class="login-logo">Y</div>
+    <h2>物故会員 管理システム</h2>
+    <p class="login-sub">よみうりカントリークラブ ／ 担当者ログイン</p>
+    <input id="loginEmail" type="email" placeholder="メールアドレス" autocomplete="username">
+    <input id="loginPass" type="password" placeholder="パスワード" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+    <button class="btn gold" style="width:100%;padding:11px;margin-top:4px" onclick="doLogin()">ログイン</button>
+    <div id="loginError" class="login-error"></div>
+    <p class="login-note">担当者のみ利用できます。アカウントは管理者にお問い合わせください。</p>
+  </div>
+</div>
+
 <header class="app">
   <div class="logo">Y</div>
   <div>
     <h1>物故会員 管理システム</h1>
     <div class="sub">よみうりカントリークラブ ／ 読売ゴルフ株式会社　会則第11条の2（物故会員）対応</div>
+  </div>
+  <div class="header-user">
+    <span id="userEmail"></span>
+    <button onclick="doLogout()">ログアウト</button>
   </div>
 </header>
 
@@ -167,7 +210,7 @@
         <tr><td><b>③ 消滅時効成立日</b><br>（時効援用のお知らせ）</td><td>3年経過日 ＋ <b>10年</b><br>＝ 逝去日 ＋ <b>13年</b></td><td>会員資格喪失（②）により預託金償還請求権が行使可能となり、その時から10年で消滅時効が完成（第9条・民法166条1項2号）。</td></tr>
       </table>
       <p class="muted" style="margin-top:14px">※ 期間（3年・10年）は会則改正に備えて画面上部で変更可能。時効の起算点や中断（更新）事由の有無は個別事案ごとに必ず確認してください（本ツールは目安計算であり、最終判断は会社・理事会・専門家による）。</p>
-      <p class="muted">※ データはこのPCのブラウザ内（localStorage）にのみ保存されます。バックアップは必ず「CSV書き出し」で。ブラウザの履歴・キャッシュ削除で消える場合があります。</p>
+      <p class="muted">※ データはクラウド（Firebase）に保存され、ログインした担当者全員でリアルタイムに共有されます。入力・修正・削除は即座に全員の画面へ反映されます。なお、念のため「CSV書き出し」で定期的にバックアップを取ることを推奨します。</p>
     </div>
   </section>
 </div>
@@ -232,7 +275,19 @@
 /* ========= 定数（会則改正時はここを変更） ========= */
 const YEARS_TO_LOSS = 3;        // 逝去 → 資格喪失・督促（第11条の2第1項）
 const YEARS_TO_PRESCRIPTION = 10; // 資格喪失 → 消滅時効成立（民法166条1項2号）
-const STORE_KEY = 'yomiuri_bukko_members_v1';
+
+/* ========= Firebase 初期化（クラウド保存・ログイン） ========= */
+const firebaseConfig = {
+  apiKey: "AIzaSyAZuUZSWsVO0Cf-Fu63Q2Aux1YvLGdOxzs",
+  authDomain: "golf-bukko.firebaseapp.com",
+  projectId: "golf-bukko",
+  storageBucket: "golf-bukko.firebasestorage.app",
+  messagingSenderId: "401144119941",
+  appId: "1:401144119941:web:1746985da1fc0f6000dfec"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
 
 /* ========= 日付ユーティリティ ========= */
 function parseD(s){ if(!s) return null; const d=new Date(s+'T00:00:00'); return isNaN(d)?null:d; }
@@ -256,10 +311,44 @@ function yearsBetween(a,b){ // a(古) → b(新) の満年数
   return y;
 }
 
-/* ========= データ ========= */
-let DATA = load();
-function load(){ try{ return JSON.parse(localStorage.getItem(STORE_KEY))||[]; }catch(e){ return []; } }
-function save(){ localStorage.setItem(STORE_KEY, JSON.stringify(DATA)); }
+/* ========= データ（Firestore クラウド保存・全員共有） ========= */
+let DATA = [];
+let unsubMembers = null;
+auth.onAuthStateChanged(user=>{
+  if(user){
+    document.getElementById('loginScreen').style.display='none';
+    document.getElementById('userEmail').textContent=user.email;
+    subscribeMembers();
+  }else{
+    document.getElementById('loginScreen').style.display='flex';
+    if(unsubMembers){ unsubMembers(); unsubMembers=null; }
+    DATA=[]; renderDash();
+  }
+});
+function doLogin(){
+  const email=document.getElementById('loginEmail').value.trim();
+  const pass=document.getElementById('loginPass').value;
+  const err=document.getElementById('loginError'); err.textContent='';
+  if(!email||!pass){ err.textContent='メールアドレスとパスワードを入力してください。'; return; }
+  auth.signInWithEmailAndPassword(email,pass).catch(e=>{ err.textContent='ログインできませんでした：'+jpAuthError(e.code); });
+}
+function doLogout(){ if(confirm('ログアウトしますか？')) auth.signOut(); }
+function jpAuthError(code){
+  return ({'auth/invalid-email':'メールアドレスの形式が正しくありません',
+    'auth/user-not-found':'登録されていないメールアドレスです',
+    'auth/wrong-password':'パスワードが違います',
+    'auth/invalid-credential':'メールアドレスまたはパスワードが違います',
+    'auth/missing-password':'パスワードを入力してください',
+    'auth/too-many-requests':'試行回数が多すぎます。しばらく待って再度お試しください',
+    'auth/network-request-failed':'ネットワークに接続できません'}[code]) || code;
+}
+function subscribeMembers(){
+  unsubMembers = db.collection('members').onSnapshot(snap=>{
+    DATA = snap.docs.map(d=>({...d.data(), id:d.id}));
+    renderDash();
+    if(document.getElementById('tab-list').style.display!=='none') renderList();
+  }, err=>{ alert('データの取得に失敗しました：'+err.message); });
+}
 
 /* 各会員の計算値 */
 function calc(m){
@@ -460,17 +549,18 @@ function saveMember(){
     note:document.getElementById('f-note').value.trim(),
     heirs:gatherHeirs()
   };
-  const i=DATA.findIndex(x=>x.id===id);
-  if(i>=0) DATA[i]=rec; else DATA.push(rec);
-  save(); closeForm(); renderList(); renderDash();
+  db.collection('members').doc(id).set(rec)
+    .then(()=>closeForm())
+    .catch(e=>alert('保存に失敗しました：'+e.message));
 }
 function deleteMember(){
   const id=document.getElementById('f-id').value;
   const m=DATA.find(x=>x.id===id);
   if(!m) return;
   if(!confirm(`「${m.name}」を削除します。よろしいですか？`)) return;
-  DATA=DATA.filter(x=>x.id!==id);
-  save(); closeForm(); renderList(); renderDash();
+  db.collection('members').doc(id).delete()
+    .then(()=>closeForm())
+    .catch(e=>alert('削除に失敗しました：'+e.message));
 }
 
 /* ========= 通知文（案） ========= */
@@ -576,20 +666,23 @@ function importCSV(ev){
       const head=rows.shift();
       const idx=n=>head.indexOf(n);
       let added=0;
+      const batch=db.batch();
       rows.forEach(r=>{
         if(!r[idx('氏名')]&&!r[0]) return;
         const heirsStr=r[idx('相続人')]||'';
         const heirs=heirsStr?heirsStr.split('/').map(s=>({name:s.trim()})).filter(h=>h.name):[];
-        DATA.push({
-          id:'m'+Date.now()+Math.random().toString(36).slice(2,6),
+        const id='m'+Date.now()+Math.random().toString(36).slice(2,6);
+        batch.set(db.collection('members').doc(id),{
+          id,
           name:r[idx('氏名')]||'', memberno:r[idx('証券番号')]||'', type:r[idx('種別')]||'個人正会員',
           birth:normDate(r[idx('生年月日')]), join:normDate(r[idx('入会日')]), death:normDate(r[idx('逝去日')]),
           deposit:(r[idx('預託金額')]||'').replace(/[^\d]/g,''), status:r[idx('状況')]||'未着手', note:r[idx('備考')]||'', heirs
         });
         added++;
       });
-      save(); renderList(); renderDash();
-      alert(added+'件を読み込みました。');
+      batch.commit()
+        .then(()=>alert(added+'件を読み込みました。'))
+        .catch(err=>alert('読み込みに失敗しました：'+err.message));
     }catch(err){ alert('読み込みに失敗しました：'+err.message); }
     ev.target.value='';
   };
